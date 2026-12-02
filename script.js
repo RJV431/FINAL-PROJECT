@@ -1,178 +1,350 @@
-let products = [];
-let cart = [];
 
-// Load products from JSON
-fetch("products.json")
-  .then((response) => {
-    if (!response.ok) {
-      throw new Error("Unable to load products");
-    }
-    return response.json();
-  })
-  .then((data) => {
-    products = data;
-    displayProducts();
-  })
-  .catch((error) => {
-    document.getElementById("product-list").textContent =
-      "Unable to load products. Please run using Live Server.";
-    console.error(error);
-  });
+// LOAD SAVED RECORDS
+let records = JSON.parse(
+    localStorage.getItem("homeRecords") || "[]"
+);
 
-// Display products
-function displayProducts() {
-  const productList = document.getElementById("product-list");
+let editId = null;
 
-  productList.innerHTML = products
-    .map(
-      (product) => `
-        <div class="product">
-            <img src="${product.image}" alt="${product.name}">
-            <h3>${product.name}</h3>
-            <p>₱${product.price.toFixed(2)}</p>
-            <button onclick="addToCart(${product.id})">
-                Add to Cart
-            </button>
-        </div>
-    `,
-    )
-    .join("");
-}
-
-// Add product to cart
-function addToCart(id) {
-  const product = products.find((p) => p.id === id);
-  const existing = cart.find((item) => item.id === id);
-
-  if (existing) {
-    existing.quantity++;
-  } else {
-    cart.push({
-      ...product,
-      quantity: 1,
-    });
-  }
-
-  displayCart();
-}
-
-// Display cart
-function displayCart() {
-  const cartItems = document.getElementById("cart-items");
-
-  if (cart.length === 0) {
-    cartItems.innerHTML = "<p>Your cart is empty.</p>";
-  } else {
-    cartItems.innerHTML = cart
-      .map(
-        (item) => `
-            <div class="cart-item">
-                <span>
-                    ${item.name} - ₱${item.price.toFixed(2)}
-                </span>
-
-                <div>
-                    <button onclick="changeQuantity(${item.id}, -1)">−</button>
-                    ${item.quantity}
-                    <button onclick="changeQuantity(${item.id}, 1)">+</button>
-                    <button onclick="removeItem(${item.id})">
-                        Remove
-                    </button>
-                </div>
-            </div>
-        `,
-      )
-      .join("");
-  }
-
-  updateTotal();
-}
-
-// Change quantity
-function changeQuantity(id, amount) {
-  const item = cart.find((p) => p.id === id);
-
-  if (!item) return;
-
-  item.quantity += amount;
-
-  if (item.quantity <= 0) {
-    removeItem(id);
-  } else {
-    displayCart();
-  }
-}
-
-// Remove item
-function removeItem(id) {
-  cart = cart.filter((item) => item.id !== id);
-  displayCart();
-}
-
-// Calculate total
-function updateTotal() {
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  document.getElementById("total").textContent = total.toFixed(2);
-}
-
-// Checkout
-function checkout() {
-  if (cart.length === 0) {
-    alert("Your cart is empty!");
-    return;
-  }
-
-  document.getElementById("checkout").scrollIntoView({ behavior: "smooth" });
-}
-
-// Place order
-document
-  .getElementById("order-form")
-  .addEventListener("submit", function (event) {
-    event.preventDefault();
-
-    if (cart.length === 0) {
-      alert("Please add products to your cart.");
-      return;
-    }
-
-    const name = document.getElementById("customer").value;
-    const phone = document.getElementById("phone").value;
-    const address = document.getElementById("address").value;
-    const payment = document.getElementById("payment").value;
-
-    const total = cart.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0,
+// SAVE TO LOCAL STORAGE
+function saveRecords() {
+    localStorage.setItem(
+        "homeRecords",
+        JSON.stringify(records)
     );
+}
 
-    const order = {
-      customer: name,
-      phone: phone,
-      address: address,
-      payment: payment,
-      items: cart.map((item) => ({
-        name: item.name,
-        price: item.price,
-        quantity: item.quantity,
-      })),
-      total: total,
-      date: new Date().toISOString(),
+// GENERATE UNIQUE ID
+function generateID() {
+    return "HOME-" + Date.now() + "-" +
+        Math.random().toString(36).slice(2, 7);
+}
+
+// OPEN ADD MODAL
+function openModal() {
+    editId = null;
+
+    document.getElementById("recordForm").reset();
+
+    document.getElementById("modalTitle").textContent =
+        "Add New Record";
+
+    document.getElementById("recordModal").style.display =
+        "flex";
+}
+
+// CLOSE ADD MODAL
+function closeModal() {
+    document.getElementById("recordModal").style.display =
+        "none";
+}
+
+// CLOSE VIEW MODAL
+function closeView() {
+    document.getElementById("viewModal").style.display =
+        "none";
+}
+
+// ESCAPE HTML
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
+
+// ADD OR UPDATE RECORD
+document.getElementById("recordForm")
+.addEventListener("submit", function(e) {
+
+    e.preventDefault();
+
+    const name = document.getElementById("name")
+        .value.trim();
+
+    const category = document.getElementById("category")
+        .value;
+
+    const date = document.getElementById("date")
+        .value;
+
+    const status = document.getElementById("status")
+        .value;
+
+    const description = document.getElementById("description")
+        .value.trim();
+
+    if (name.length < 2) {
+        alert("Name must contain at least 2 characters.");
+        return;
+    }
+
+    if (!category || !date || !status) {
+        alert("Please complete all required fields.");
+        return;
+    }
+
+    const data = {
+        name,
+        category,
+        date,
+        status,
+        description
     };
 
-    // Demo order confirmation
-    console.log("New Order:", order);
+    if (editId) {
 
-    document.getElementById("confirmation").innerHTML =
-      `Thank you, ${name}! Your order has been received.
-         Total: ₱${total.toFixed(2)}.
-         Payment: ${payment}.`;
+        const index = records.findIndex(
+            r => r.id === editId
+        );
 
-    cart = [];
-    displayCart();
-    this.reset();
-  });
+        if (index !== -1) {
+            records[index] = {
+                ...records[index],
+                ...data
+            };
+        }
 
-// Initial cart display
-displayCart();
+        alert("Record updated successfully!");
+
+    } else {
+
+        records.push({
+            id: generateID(),
+            reference: generateID(),
+            ...data,
+            createdAt: new Date().toISOString()
+        });
+
+        alert("Record added successfully!");
+    }
+
+    saveRecords();
+    renderRecords();
+    closeModal();
+});
+
+// DISPLAY RECORDS
+function renderRecords() {
+
+    const list = document.getElementById("recordList");
+
+    const search = document.getElementById("search")
+        .value.toLowerCase().trim();
+
+    const filter = document.getElementById("filter").value;
+
+    list.innerHTML = "";
+
+    const filteredRecords = records.filter(r => {
+
+        const matchesSearch =
+            r.name.toLowerCase().includes(search) ||
+            r.reference.toLowerCase().includes(search);
+
+        const matchesStatus =
+            filter === "" || r.status === filter;
+
+        return matchesSearch && matchesStatus;
+    });
+
+    if (filteredRecords.length === 0) {
+
+        list.innerHTML = `
+            <tr>
+                <td colspan="6" class="empty">
+                    No records found.
+                </td>
+            </tr>
+        `;
+    }
+
+    filteredRecords.forEach(r => {
+
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+            <td>${escapeHTML(r.reference)}</td>
+
+            <td>${escapeHTML(r.name)}</td>
+
+            <td>${escapeHTML(r.category)}</td>
+
+            <td>${escapeHTML(r.date)}</td>
+
+            <td>
+                <span class="status ${r.status}">
+                    ${escapeHTML(r.status)}
+                </span>
+            </td>
+
+            <td>
+                <div class="actions">
+
+                    <button class="view"
+                        onclick="viewRecord('${r.id}')">
+                        View
+                    </button>
+
+                    <button class="edit"
+                        onclick="editRecord('${r.id}')">
+                        Edit
+                    </button>
+
+                    <button class="cancel"
+                        onclick="cancelRecord('${r.id}')">
+                        Cancel
+                    </button>
+
+                    <button class="delete"
+                        onclick="deleteRecord('${r.id}')">
+                        Delete
+                    </button>
+
+                </div>
+            </td>
+        `;
+
+        list.appendChild(row);
+    });
+
+    updateDashboard();
+}
+
+// UPDATE DASHBOARD COUNTERS
+function updateDashboard() {
+
+    document.getElementById("total").textContent =
+        records.length;
+
+    document.getElementById("active").textContent =
+        records.filter(r => r.status === "Active").length;
+
+    document.getElementById("pending").textContent =
+        records.filter(r => r.status === "Pending").length;
+
+    document.getElementById("cancelled").textContent =
+        records.filter(r => r.status === "Cancelled").length;
+}
+
+// VIEW RECORD
+function viewRecord(id) {
+
+    const r = records.find(r => r.id === id);
+
+    if (!r) return;
+
+    document.getElementById("details").innerHTML = `
+
+        <div class="detail">
+            <strong>Reference:</strong>
+            ${escapeHTML(r.reference)}
+        </div>
+
+        <div class="detail">
+            <strong>Full Name:</strong>
+            ${escapeHTML(r.name)}
+        </div>
+
+        <div class="detail">
+            <strong>Category:</strong>
+            ${escapeHTML(r.category)}
+        </div>
+
+        <div class="detail">
+            <strong>Date:</strong>
+            ${escapeHTML(r.date)}
+        </div>
+
+        <div class="detail">
+            <strong>Status:</strong>
+            ${escapeHTML(r.status)}
+        </div>
+
+        <div class="detail">
+            <strong>Description:</strong>
+            ${escapeHTML(r.description || "No description")}
+        </div>
+
+        <div class="detail">
+            <strong>Date Created:</strong>
+            ${escapeHTML(r.createdAt || "Not available")}
+        </div>
+    `;
+
+    document.getElementById("viewModal").style.display =
+        "flex";
+}
+
+// EDIT RECORD
+function editRecord(id) {
+
+    const r = records.find(r => r.id === id);
+
+    if (!r) return;
+
+    editId = id;
+
+    document.getElementById("name").value = r.name;
+    document.getElementById("category").value = r.category;
+    document.getElementById("date").value = r.date;
+    document.getElementById("status").value = r.status;
+    document.getElementById("description").value =
+        r.description;
+
+    document.getElementById("modalTitle").textContent =
+        "Update Record";
+
+    document.getElementById("recordModal").style.display =
+        "flex";
+}
+
+// CANCEL RECORD
+function cancelRecord(id) {
+
+    const r = records.find(r => r.id === id);
+
+    if (!r) return;
+
+    if (r.status === "Cancelled") {
+        alert("This record is already cancelled.");
+        return;
+    }
+
+    const confirmCancel = confirm(
+        "Are you sure you want to cancel this record?"
+    );
+
+    if (confirmCancel) {
+
+        r.status = "Cancelled";
+
+        saveRecords();
+        renderRecords();
+
+        alert("Record cancelled successfully!");
+    }
+}
+
+// DELETE RECORD
+function deleteRecord(id) {
+
+    const confirmDelete = confirm(
+        "WARNING!\n\nAre you sure you want to permanently delete this record?"
+    );
+
+    if (!confirmDelete) return;
+
+    records = records.filter(r => r.id !== id);
+
+    saveRecords();
+    renderRecords();
+
+    alert("Record deleted successfully!");
+}
+
+// INITIALIZE DASHBOARD
+renderRecords();
